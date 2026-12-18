@@ -1,0 +1,6 @@
+# data.sha256 — game-data integrity pins (SourceForge, verified 2026-12-10)
+# master.zip + patch.zip: sha256 from the SourceForge file-info API.
+# music.zip: folder page publishes md5+sha1 only (no sha256); verified on both + size.
+ad27af69e8bf6f84437c6bdd1a803b914f4ea59b78b7a2fac83887c11a7c5bd  master.zip
+899f64f955f0f2eaac5da7e61b067597f5dc2b887cc467e4232ae56003a2c38e  patch.zip
+# music.zip: md5 6d992cbb1310c41889dce8cea7e9119f / sha1 3dbe3a34aa68bbd163ff9913964d0b7e23df1e6c / 164.3 MB

@@ -1,0 +1,165 @@
+name: Wesnoth WASM M1
+
+# Manual, deliberate runs only: the full build is hours-long and needs a BIG machine.
+# See README.md ("Which runner do I need") before pressing Run. The guard step
+# below fails FAST (before apt/emsdk/downloads) if the chosen preset cannot
+# satisfy the preflight spec for the requested stages/targets.
+#
+# Runner reality check (public repos: standard hosted minutes are free, but the
+# MACHINE is small — pricing != hardware):
+#   diagnostic-ubuntu   = ubuntu-latest standard hosted: ~14 GB SSD, 16 GB RAM, 4 vCPU.
+#                         Preflight LIGHT tier (T0 only) = 10 GB / 8 GB / 2 cores: OK.
+#                         DIAGNOSTIC (60 GB) and FULL (150 GB) do NOT fit. Guard fails.
+#   large-github-runner = paid larger runner (e.g. ubuntu-24.04-large: 8 vCPU/32 GB,
+#                         larger disk). May meet FULL preflight, BUT GitHub-hosted jobs
+#                         are capped at 360 min (6 h) by the platform — a long FULL
+#                         link can be killed mid-build. Use for T1/T2 probes if unsure.
+#   self-hosted-builder = YOUR Linux box (labels: self-hosted, wesnoth-builder).
+#                         No per-minute cost, no 6 h cap (1440 min below), you must
+#                         meet the preflight numbers. This is the FULL-build preset.
+#   custom              = raw labels; treated as hosted-capped (360) unless you use
+#                         the self-hosted-builder preset. Read the timeout comment.
+on:
+  workflow_dispatch:
+    inputs:
+      runner_preset:
+        description: "Machine to build on (see runner table in README)"
+        type: choice
+        default: diagnostic-ubuntu
+        options:
+          - diagnostic-ubuntu      # standard hosted runner: T0 LIGHT probe ONLY (guard enforces)
+          - self-hosted-builder    # your own Linux box (labels: self-hosted, wesnoth-builder); FULL builds
+          - large-github-runner    # paid larger runner, e.g. ubuntu-24.04-large (360-min platform cap)
+          - custom                 # enter raw JSON labels in runner_custom below (360-min cap)
+      runner_custom:
+        description: 'Custom runner labels as JSON (only with preset "custom")'
+        default: '["self-hosted", "linux", "x64"]'
+        required: false
+      only_stages:
+        description: "Space-separated stages (default: all). T0 probe = '00-fetch-sources 10-ports' (only tier that fits diagnostic-ubuntu)"
+        default: "00-fetch-sources 10-ports 20-sdl-helpers 30-boost 40-pango-stack 50-configure 60-build-targets 70-smoke"
+        required: false
+      build_targets:
+        description: "CMake targets for 60-build-targets (T2/T3/T4 split)"
+        default: "wesnoth-common wesnoth-client wesnoth-widgets wesnoth"
+        required: false
+
+run-name: "M1 ${{ github.sha }} on:${{ inputs.runner_preset }}"
+jobs:
+  m1:
+    runs-on: ${{ inputs.runner_preset == 'custom' && fromJSON(inputs.runner_custom) || inputs.runner_preset == 'self-hosted-builder' && fromJSON('["self-hosted", "wesnoth-builder"]') || inputs.runner_preset == 'large-github-runner' && fromJSON('["ubuntu-24.04-large"]') || fromJSON('["ubuntu-latest"]') }}
+    # GitHub-hosted jobs (standard AND larger runners) are capped at 360 minutes
+    # by the platform no matter what value is written here. Self-hosted jobs have
+    # no such 6 h cap, so the self-hosted preset gets 1440 (24 h). A timeout value
+    # is not proof a hosted runner can run that long — that is why FULL builds
+    # belong on self-hosted-builder.
+    timeout-minutes: ${{ inputs.runner_preset == 'self-hosted-builder' && 1440 || 360 }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Package lives at the REPO ROOT (VERSIONS.lock, scripts/, run-all.sh, ...).
+      WORKDIR: ${{ github.workspace }}/work
+      OUTDIR: ${{ github.workspace }}/out
+      ONLY_STAGES: ${{ inputs.only_stages }}
+      BUILD_TARGETS: ${{ inputs.build_targets }}
+    steps:
+      - name: Check out build package (repo root)
+        uses: actions/checkout@v4
+
+      - name: Verify package layout
+        run: |
+          test -f VERSIONS.lock || { echo "FATAL: VERSIONS.lock not at repo root"; exit 1; }
+          test -f run-all.sh || { echo "FATAL: run-all.sh not at repo root"; exit 1; }
+          test -d scripts || { echo "FATAL: scripts/ not at repo root"; exit 1; }
+          ls
+
+      - name: Shell syntax gate (real bash -n, fails the run on any error)
+        run: |
+          bash --version | head -1
+          chmod +x run-all.sh build.sh scripts/*.sh
+          for f in run-all.sh build.sh scripts/*.sh; do bash -n "$f" && echo "OK: $f"; done
+          node --check scripts/browser-smoke.mjs && echo "OK: scripts/browser-smoke.mjs (node --check)"
+          python3 -m py_compile scripts/build_report.py && echo "OK: scripts/build_report.py (py_compile)"
+
+      - name: Runner/preflight guard (fail fast, before any install or download)
+        run: |
+          chmod +x run-all.sh build.sh scripts/*.sh
+          # lib.sh reads ONLY_STAGES/BUILD_TARGETS from env (job env already sets them).
+          source scripts/lib.sh
+          kind="$(preflight_kind)"
+          echo "preset=${{ inputs.runner_preset }} kind=$kind stages=[$ONLY_STAGES] targets=[$BUILD_TARGETS]"
+          if [[ "${{ inputs.runner_preset }}" == "diagnostic-ubuntu" && "$kind" != "LIGHT" ]]; then
+            echo "FATAL: preset diagnostic-ubuntu is a STANDARD GitHub-hosted runner (~14 GB SSD, 16 GB RAM, 4 vCPU)."
+            echo "  Requested kind=$kind requires: LIGHT (T0 only) 10GB/8GB/2cpu | DIAGNOSTIC (T1/T2) 60GB/16GB/4cpu | FULL (T3/T4/ALL) 150GB/32GB/8cpu."
+            echo "  A standard hosted runner cannot meet DIAGNOSTIC or FULL. Re-run with preset self-hosted-builder (full builds) or large-github-runner (paid; 360-min cap), or reduce stages to the T0 LIGHT probe."
+            exit 1
+          fi
+          if [[ "${{ inputs.runner_preset }}" == "large-github-runner" && "$kind" == "FULL" ]]; then
+            echo "WARNING: large GitHub-hosted runners are platform-capped at 360 minutes/job. If the FULL link exceeds that the job will be killed mid-build; self-hosted-builder is recommended for FULL."
+          fi
+          preflight
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl git python3 python3-pip pkg-config \
+            build-essential cmake ninja-build \
+            autoconf automake libtool meson \
+            nodejs npm tar bzip2 xz-utils lbzip2 zip unzip file wget \
+            tesseract-ocr
+          cmake --version; ninja --version; python3 --version; node --version; tesseract --version | head -1
+
+      - name: Install browser-test dependencies (only when 70-smoke runs)
+        if: contains(inputs.only_stages, '70-smoke')
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+          node -e "import('playwright').then(m=>console.log('playwright import OK, chromium:', typeof m.chromium))"
+
+      - name: Restore caches (emsdk + vcpkg + boost)
+        uses: actions/cache@v4
+        with:
+          path: |
+            work/emsdk
+            work/vcpkg
+            work/boost_1_88_0
+            ~/.cache/vcpkg
+            ~/.emscripten_cache
+          key: wesnoth-m1-${{ hashFiles('VERSIONS.lock') }}
+          restore-keys: |
+            wesnoth-m1-
+
+      - name: Run staged build
+        run: |
+          chmod +x scripts/*.sh run-all.sh
+          ./run-all.sh
+
+      - name: Upload logs + report + browser evidence (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-logs
+          path: |
+            out/logs/
+            out/build-report*.json
+            out/browser-smoke-result.json
+            out/browser-console.log
+            out/browser-smoke.png
+          retention-days: 90
+
+      - name: Upload wasm artifacts (on success)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-wasm
+          path: |
+            out/build-report.json
+            out/browser-smoke-result.json
+            out/browser-smoke.png
+            work/build-wasm/wesnoth.wasm
+            work/build-wasm/wesnoth.js
+            work/t0_hello.wasm
+            work/t0_hello.html
+          retention-days: 90

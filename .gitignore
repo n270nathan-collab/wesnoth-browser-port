@@ -1,0 +1,8 @@
+# Build products — never commit (created by scripts/*, build.sh, run-all.sh)
+work/
+out/
+node_modules/
+__pycache__/
+*.pyc
+o-src/
+o-data/

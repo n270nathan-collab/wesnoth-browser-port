@@ -1,0 +1,51 @@
+# VERSIONS.lock — every pin for the M1 build (verified 2026-12-10)
+# Format: NAME=VALUE  (+ comment with source). Change only deliberately, one per line in reports.
+
+# --- upstream engine (NEVER move without approval; M1 is defined by this commit) ---
+WESNOTH_REPO=https://github.com/wesnoth/wesnoth.git
+WESNOTH_COMMIT=0e0c7174265d120d09455adfbcc4b0fd62a80433
+WESNOTH_TAG=1.19.29
+# required recursive submodules at that commit:
+WESNOTH_SUBMODULE_LUA=312b9efaa1061c2c5cad08554dbc5cfb1b3527c0eef
+WESNOTH_SUBMODULE_MARIADBPP=badb1352e7c8954ce403a3a8a833f9f5b703f8a
+
+# --- toolchain ---
+EMSDK_VERSION=7.0.4
+EMSDK_GIT_TAG=7.0.4
+# SDL3 port version shipped inside that emsdk (tools/ports/sdl3.py on emscripten main):
+EMSCRIPTEN_SDL3_PORT_VERSION=3.4.2
+CMAKE_MIN=3.21            # engine requirement (root CMakeLists.txt)
+NINJA_MIN=1.10
+PYTHON_MIN=3.10
+NODE_MAJOR=22             # emsdk 7.x needs a current Node for host tools
+
+# --- SDL helpers (no emscripten ports exist for these; built manually) ---
+# Latest stable releases as of 2026-11-30 (libsdl-org). Must stay ABI-compatible
+# with the SDL3 port above; 20-sdl-helpers.sh asserts major-series agreement.
+SDL_IMAGE_VERSION=3.4.10
+SDL_IMAGE_TAG=release-3.4.10
+SDL_MIXER_VERSION=3.2.6
+SDL_MIXER_TAG=release-3.2.6
+
+# --- Boost (APK ships 1.88; match it) ---
+BOOST_VERSION=1.88.0
+BOOST_TARBALL=https://archives.boost.io/release/1.88.0/source/boost_1_88_0.tar.bz2
+# Engine needs (root CMakeLists.txt): iostreams program_options regex thread random
+# coroutine locale filesystem graph. Context/Coroutine have no wasm backend: EXPECTED RISK.
+
+# --- Pango/Cairo stack via vcpkg (wasm32-emscripten community triplet; verified to exist) ---
+# fontconfig carries fix-wasm-shared-memory-atomics.patch upstream: the route is proven possible.
+VCPKG_REPO=https://github.com/microsoft/vcpkg.git
+VCPKG_BASELINE=073bab5797dc022fbf13afb6293053b541f68afb   # vcpkg master @ 2026-12-10
+VCPKG_TRIPLET=wasm32-emscripten
+# Engine floors (root CMakeLists.txt): cairo>=1.10, pango>=1.50.0, pangocairo>=1.50.0.
+# vcpkg current (pango 1.58.0, Oct-2026 tree) exceeds them.
+
+# --- game data (SourceForge android-data + android-music; sizes verified 2026-12-10) ---
+DATA_MANIFEST_URL=https://sourceforge.net/projects/wesnoth/files/wesnoth/wesnoth-1.19.29/android-data/manifest.txt/download
+DATA_MASTER_SIZE=487178000
+DATA_MASTER_DESC="master.zip 452.6 MB"
+DATA_MUSIC_SIZE=177300000
+DATA_MUSIC_DESC="music.zip 164.3 MB"
+# sha pins live in data.sha256 (master sha256 + patch sha256 from SF file API;
+# music ships md5+sha1: no sha256 published on the folder page).

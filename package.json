@@ -1,0 +1,13 @@
+{
+  "name": "wesnoth-browser-port-m1",
+  "private": true,
+  "version": "1.0.0",
+  "description": "M1 build package. This file exists only so scripts/browser-smoke.mjs can import playwright; no game code lives here.",
+  "type": "module",
+  "scripts": {
+    "browser-smoke": "node scripts/browser-smoke.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.49.0"
+  }
+}
